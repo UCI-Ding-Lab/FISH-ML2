@@ -14,8 +14,10 @@ from ..utils.image_preprocessing import (
     normalize_to_uint8,
     grayscale_to_rgb,
     preprocess_nucleus_stack,
-    preprocess_cytoplasm_stack,
+    prepare_cytoplasm_image,
     preprocess_cytoplasm_channels,
+    PreprocessingSettings,
+    DEFAULT_SETTINGS,
 )
 from ..utils.sample_channels import get_cytoplasm_paths_and_names
 
@@ -142,9 +144,33 @@ class abstract():
     def _load_cytoplasms(self, channels: dict[str, pathlib.Path]) -> dict[str, np.ndarray]:
         """
         Load and preprocess every cytoplasm channel for this sample.
+        The slow part (blobs + projection) is kept, so new settings only redo the fast part.
         """
-        channel_images = self._load_cytoplasm_channel_images(channels)
-        return preprocess_cytoplasm_channels(channel_images)
+        self.__prepared_cyto = self._load_cytoplasm_channel_images(channels)
+        settings = {channel: self._preprocessing_settings(channel) for channel in self.__prepared_cyto}
+        return preprocess_cytoplasm_channels(self.__prepared_cyto, settings)
+
+    def _preprocessing_settings(self, channel: str) -> PreprocessingSettings:
+        """The settings chosen for one channel in the Image Preprocessing window (defaults when the GUI has none)."""
+        getter = getattr(self.gui, "getPreprocessingSettings", None)
+        settings = getter(channel) if callable(getter) else None
+        return settings if isinstance(settings, PreprocessingSettings) else DEFAULT_SETTINGS
+
+    def reprocess_cytoplasm(self, changed: dict):
+        """
+        Redo the fast preprocessing steps for the changed channels only ({channel: settings}) and refresh the
+        thumbnail. Other channels and all masks are kept.
+        """
+        prepared = {ch: self.__prepared_cyto.get(ch) for ch in changed}
+        images = dict(self.__img_np_cyto)  # a new dict, so a segmentation running now never sees a half-updated one
+        images.update(preprocess_cytoplasm_channels(prepared, changed))
+        self.__img_np_cyto = images
+        self.__channel_rgb_cache = {}
+        self.update_thumbnail()
+
+    def getPreparedCytoplasm(self, channel: str):
+        """The slow-part result (projection + blob mask) of one channel, for previews."""
+        return self.__prepared_cyto.get(channel)
 
     def _load_cytoplasm_channel_images(self, channels: dict[str, pathlib.Path]) -> dict[str, np.ndarray]:
         """Read each non-DAPI channel image before preprocessing."""
@@ -155,12 +181,9 @@ class abstract():
             channel_images[channel] = self._load_single_cytoplasm_image(path)
         return channel_images
 
-    def _load_single_cytoplasm_image(self, cyto_path: pathlib.Path) -> np.ndarray:
-        """Read one cytoplasm image and z-project it when needed."""
-        cyto_array = tifffile.imread(cyto_path)
-        if cyto_array.ndim == 3 and cyto_array.shape[0] > 1:
-            return preprocess_cytoplasm_stack(cyto_array, top_n=8)
-        return np.squeeze(cyto_array)
+    def _load_single_cytoplasm_image(self, cyto_path: pathlib.Path) -> dict:
+        """Read one cytoplasm image, find its blobs and z-project it (the slow, settings-free part)."""
+        return prepare_cytoplasm_image(np.squeeze(tifffile.imread(cyto_path)))
         
         
     def _initialize_thumbnail_img(self):

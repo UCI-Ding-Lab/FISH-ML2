@@ -19,7 +19,7 @@ def test_initialization_stores_dynamic_channels_and_nucleus_images(dummy_image_p
          patch("fishGUI_multichannel.gui.abstract.ImageTk.PhotoImage"), \
          patch("fishGUI_multichannel.gui.abstract.tkinter.Label"), \
          patch("fishGUI_multichannel.gui.abstract.normalize_to_uint8", return_value=display_nucleus), \
-         patch("fishGUI_multichannel.gui.abstract.preprocess_cytoplasm_stack", return_value=np.zeros((10, 10))), \
+         patch("fishGUI_multichannel.gui.abstract.prepare_cytoplasm_image", return_value={"projection": np.zeros((10, 10)), "blobs": np.zeros((10, 10), bool)}), \
          patch("fishGUI_multichannel.gui.abstract.preprocess_cytoplasm_channels", return_value=cyto_images), \
          patch("fishGUI_multichannel.services.session_manager.SessionManager.addToPool"):
         abs_obj = abstract("sample1", nucleus, channels, gallery_frame, gui)
