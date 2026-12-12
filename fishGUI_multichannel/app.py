@@ -2,7 +2,10 @@ from tkinter import messagebox
 import tkinter as tk
 import pathlib
 import argparse
+import threading
 from .backends.factory import build_backend
+from .utils.image_preprocessing import DEFAULT_SETTINGS, PreprocessingSettings
+from .gui.preprocessing_window import settings_change_images
 from .gui.thumbnails import tifSequence
 from .gui.buttons import funcButton
 from .gui.frames import lf
@@ -24,6 +27,7 @@ class FishGUI(object):
         self.__workflow_mode = "neutral"
         self.__export_pairing_debug_pdf = export_pairing_debug_pdf
         self.__last_export_mode = None
+        self.__preprocessing_settings: dict[str, PreprocessingSettings] = {}  # channel -> settings; missing = defaults
 
         self.__config_path = pathlib.Path("./config.ini")
         self.__nucleus_backend_mode = "cellpose_sam"
@@ -209,6 +213,57 @@ class FishGUI(object):
     def getCytoplasmBackend(self):
         """Return the backend used for cytoplasm segmentation."""
         return self.__cytoplasm_backend
+
+    def getPreprocessingSettings(self, channel: str) -> PreprocessingSettings:
+        """Return the white point and cell probability chosen for one channel (the defaults if never changed)."""
+        return self.__preprocessing_settings.get(channel, DEFAULT_SETTINGS)
+
+    def setPreprocessingSettings(self, changed: dict, resegment_channels=None, resegment_frames=None):
+        """
+        Store new settings for some channels ({channel: settings}). Channels whose images change are reprocessed in
+        the background. resegment_channels: channels to segment again afterwards, replacing their masks, in
+        resegment_frames (None = every imported frame that is not crossed out).
+        """
+        from .services.session_manager import SessionManager
+        changed = {ch: s for ch, s in changed.items() if s != self.getPreprocessingSettings(ch)}
+        if not changed and not resegment_channels:
+            return
+        new_images = {ch: s for ch, s in changed.items() if settings_change_images(self.getPreprocessingSettings(ch), s)}
+        self.__preprocessing_settings.update(changed)
+        pool = list(SessionManager.getPool())
+        if not pool:
+            return
+        self.indicateWait("Image preprocessing")
+
+        def job():
+            try:
+                if new_images:
+                    for abs_obj in pool:
+                        abs_obj.reprocess_cytoplasm(new_images)
+            finally:
+                self.__root.after(0, preprocessed)
+
+        def preprocessed():
+            self.dismissWait()
+            self._redraw_loaded(pool)
+            if resegment_channels:
+                count = SessionManager.resegment_channels(self, resegment_channels, resegment_frames,
+                                                          on_done=lambda: self._redraw_loaded(pool))
+                self.popBox("i", "Resegmenting",
+                            f"Resegmenting channel(s) {', '.join(resegment_channels)} in {count} frame(s). "
+                            "Other channels and nucleus masks are kept.")
+            elif SessionManager.frames_with_masks(changed):
+                self.popBox("i", "Image Preprocessing",
+                            f"Settings saved for channel(s) {', '.join(changed)}. Masks you already have in these "
+                            "channels were made with the old settings; use Apply & Resegment to redo them.")
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _redraw_loaded(self, pool):
+        """Redraw the frame shown on the canvas when it is one of these frames."""
+        loaded = self.__stove.getLoaded()
+        if loaded in pool:
+            self.__stove.cook(loaded)
 
     def getNucleusBackendMode(self) -> str:
         """Return the selected backend mode used for nucleus segmentation."""

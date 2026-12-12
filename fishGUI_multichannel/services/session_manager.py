@@ -268,6 +268,58 @@ class SessionManager:
 
 
     @classmethod
+    def frames_with_masks(cls, channels) -> list:
+        """Imported frames that already have cytoplasm masks in at least one of these channels."""
+        return [
+            abs_obj for abs_obj in cls.getPool()
+            if isinstance(abs_obj, abstract) and any(abs_obj.get_segments(ch) for ch in channels)
+        ]
+
+    @classmethod
+    def resegment_channels(cls, gui, channels, frames=None, on_done=None) -> int:
+        """
+        Segment these channels again in these frames (None = every imported frame that is not crossed out), replacing
+        their masks; a frame without masks gets new ones. Each frame redoes only the channels it has; nucleus masks and
+        the other channels are not touched. Runs in the background; on_done runs on the main thread.
+        Returns the number of frames that will be resegmented.
+        """
+        if frames is None:
+            frames = [abs_obj for abs_obj in cls.getPool() if isinstance(abs_obj, abstract) and abs_obj.selected]
+        work = [(abs_obj, [ch for ch in channels if ch in abs_obj.available_channels]) for abs_obj in frames]
+        work = [(abs_obj, frame_channels) for abs_obj, frame_channels in work if frame_channels]
+        if not work:
+            if on_done:
+                on_done()
+            return 0
+
+        def job():
+            failed_frames = []
+            try:
+                gui.getRoot().after(0, lambda: gui.getFuncButton()._set_cytoplasm_segment_running(True))
+                max_workers = segmentation_worker_limit(gui.getCytoplasmBackend(), len(work))
+                with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                    futures = [
+                        (abs_obj, executor.submit(cls._segment_each, abs_obj, gui, True, frame_channels))
+                        for abs_obj, frame_channels in work
+                    ]
+                    for abs_obj, future in futures:
+                        try:
+                            future.result()
+                        except Exception as error:
+                            logger.exception("Cytoplasm resegmentation failed for sample %s", abs_obj.sample_id)
+                            failed_frames.append(f"{abs_obj.sample_id}: {error}")
+            finally:
+                gui.getRoot().after(0, lambda: gui.getFuncButton()._set_cytoplasm_segment_running(False))
+                if on_done:
+                    gui.getRoot().after(0, on_done)
+            if failed_frames:
+                message = describe_failed_frames("Cytoplasm resegmentation", failed_frames)
+                gui.getRoot().after(0, lambda: gui.popBox("e", "Cytoplasm Segmentation Error", message))
+
+        threading.Thread(target=job, daemon=True).start()
+        return len(work)
+
+    @classmethod
     def _get_selected_frames(cls):
         """
         Returns frames that are selected for segmentation
@@ -291,14 +343,17 @@ class SessionManager:
 
 
     @classmethod
-    def _segment_each(cls, abs_obj: abstract, gui, resegment: bool = False):
-        """Run segmentation for every available channel in one frame without asking the user."""
+    def _segment_each(cls, abs_obj: abstract, gui, resegment: bool = False, channels=None):
+        """
+        Run segmentation for every available channel in one frame without asking the user.
+        channels: only these channels (None = every available channel).
+        """
         thread_name = threading.current_thread().name
         logger.debug(f"Thread {thread_name} STARTED for sample {abs_obj.sample_id}")
         start = time.perf_counter()
 
         # segment_channel takes the channel directly, so selected_channel (owned by the UI) is never changed here
-        channels_to_segment = list(abs_obj.available_channels)
+        channels_to_segment = [ch for ch in abs_obj.available_channels if channels is None or ch in channels]
         for ch in channels_to_segment:
             if abs_obj.get_segments(ch) and not resegment:
                 continue

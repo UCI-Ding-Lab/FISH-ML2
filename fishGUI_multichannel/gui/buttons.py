@@ -18,6 +18,7 @@ from ..services.worker_limits import segmentation_worker_limit
 from .export_mode_popup import ask_export_mode
 from .stored_masks_popup import choose_frames_to_resegment
 from .composite_window import compositeWindow
+from .preprocessing_window import open_preprocessing_window
 
 
 logger = logging.getLogger("fishcore")
@@ -115,6 +116,20 @@ class funcButton:
 
     def _build_buttons(self):
         """Creates every button shown in the main workflow row."""
+        self.PREPROCESS = tkinter.Button(
+            self.container,
+            text="Image Preprocessing",
+            height=2,
+            relief=tkinter.RAISED,
+            command=self.PREPROCESS_call,
+        )
+        self.preprocess_tooltip = HoverTooltip(
+            self.PREPROCESS,
+            "Choose how cytoplasm images are prepared before segmentation:\n"
+            "an optional 4 px blur (off by default; try it if the masks resemble the nucleus)\n"
+            "and the cell probability (0 to -5; more negative helps if masks are undersegmented).\n"
+            "Can be set before or after Import; a preview shows the clicked frame.",
+        )
         self.IMPORT = tkinter.Button(
             self.container,
             text="Import",
@@ -229,6 +244,7 @@ class funcButton:
     def _clear_toolbar(self):
         """Hide every workflow button before packing the current mode layout."""
         buttons = [
+            self.PREPROCESS,
             self.IMPORT,
             self.SELECT,
             self.BBOX,
@@ -270,6 +286,7 @@ class funcButton:
         self._pack_toolbar_buttons(
             [
                 self.IMPORT,
+                self.PREPROCESS,
                 self.SELECT,
                 self.SEGMENT_NUCLEUS,
                 self.SEGMENT,
@@ -358,6 +375,10 @@ class funcButton:
         self.toggle["BBOX"].set(0)
         if focused is not None:
             focused.drawBbox = False
+
+    def PREPROCESS_call(self):
+        """Opens the Image Preprocessing window (optional extra blur and cell probability)."""
+        open_preprocessing_window(self.gui)
 
     def IMPORT_call(self):
         """Imports TIFF files and starts background nucleus-center generation."""
