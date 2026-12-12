@@ -6,6 +6,7 @@ numpy
 pycocotools
 matplotlib
 scikit-image
+PyWavelets
 opencv-python-headless
 pillow
 tifffile

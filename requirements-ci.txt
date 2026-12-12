@@ -19,6 +19,7 @@ numpy==1.26.4
 scipy==1.17.0
 pandas==2.2.1
 scikit-image==0.24.0
+PyWavelets==1.8.0
 scikit-learn==1.7.0
 opencv-python==4.10.0.84
 patchify==0.2.3
