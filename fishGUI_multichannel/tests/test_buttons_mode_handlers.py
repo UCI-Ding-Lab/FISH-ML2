@@ -124,10 +124,12 @@ def test_run_cytoplasm_segmentation_uses_selected_frames_when_available():
     """Uses batch segmentation when the user picked cytoplasm frames first."""
     button = _make_button_handler()
     focused = MagicMock()
+    marked = MagicMock(selected_for_segmentation=True)
     button._prepare_cytoplasm_source_channel = MagicMock(return_value=True)
     button._run_selected_cytoplasm_segmentation = MagicMock(return_value=True)
 
-    with patch.object(SessionManager, "getBuffer", return_value=focused):
+    with patch.object(SessionManager, "getBuffer", return_value=focused), \
+         patch.object(SessionManager, "getPool", return_value=[marked]):
         button._run_cytoplasm_segmentation()
 
     button._prepare_cytoplasm_source_channel.assert_called_once_with(focused)
@@ -135,43 +137,24 @@ def test_run_cytoplasm_segmentation_uses_selected_frames_when_available():
     button.gui.getStove.return_value.cook.assert_not_called()
 
 
-def test_run_cytoplasm_segmentation_falls_back_to_focused_frame_when_none_selected():
-    """Uses the focused frame when no cytoplasm frame selection exists."""
+def test_with_no_frames_marked_a_popup_explains_and_nothing_is_segmented():
+    """Without marked frames the button used to segment only the first channel of the clicked frame."""
     button = _make_button_handler()
     focused = MagicMock()
+    unmarked = MagicMock(selected_for_segmentation=False)
     button._prepare_cytoplasm_source_channel = MagicMock(return_value=True)
-    button._run_selected_cytoplasm_segmentation = MagicMock(return_value=False)
+    button._run_selected_cytoplasm_segmentation = MagicMock(return_value=True)
 
-    with patch.object(SessionManager, "getBuffer", return_value=focused):
+    with patch.object(SessionManager, "getBuffer", return_value=focused), \
+         patch.object(SessionManager, "getPool", return_value=[unmarked]):
         button._run_cytoplasm_segmentation()
 
-    button._prepare_cytoplasm_source_channel.assert_called_once_with(focused)
-    button._run_selected_cytoplasm_segmentation.assert_called_once_with()
-    button.gui.getStove.return_value.cook.assert_called_once_with(focused)
-
-
-def test_run_cytoplasm_segmentation_on_the_focused_frame_shows_model_errors():
-    """Shows the error instead of leaving the focused frame without masks silently."""
-    button = _make_button_handler()
-
-    class FailingFrame:
-        sample_id = 5
-
-        @property
-        def segment(self):
-            raise RuntimeError("CUDA out of memory")
-
-    focused = FailingFrame()
-    button._prepare_cytoplasm_source_channel = MagicMock(return_value=True)
-    button._run_selected_cytoplasm_segmentation = MagicMock(return_value=False)
-
-    with patch.object(SessionManager, "getBuffer", return_value=focused):
-        button._run_cytoplasm_segmentation()
-
-    button.gui.popBox.assert_called_once_with(
-        "e", "Cytoplasm Segmentation Error", "Cytoplasm segmentation failed for 1 frame(s):\n  5: CUDA out of memory"
-    )
-    button.gui.getStove.return_value.cook.assert_not_called()
+    kind, title, message = button.gui.popBox.call_args.args
+    assert (kind, title) == ("i", "No Frames Marked")
+    assert "Select Cytoplasm Frames" in message and "Apply & Resegment" in message
+    button._prepare_cytoplasm_source_channel.assert_not_called()  # the view does not jump to another channel
+    button._run_selected_cytoplasm_segmentation.assert_not_called()
+    focused.segment_channel.assert_not_called()
 
 
 def test_display_masks_call_shows_masks_for_the_focused_frame_when_enabled():

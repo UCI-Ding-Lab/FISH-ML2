@@ -631,24 +631,21 @@ class funcButton:
         self._run_cytoplasm_segmentation()
 
     def _run_cytoplasm_segmentation(self):
-        """Run cytoplasm segmentation for the focused frame and selected source channel."""
+        """Run cytoplasm segmentation for every channel of the frames marked with Select Cytoplasm Frames."""
         focused = SessionManager.getBuffer()
         if focused is None:
             self.gui.popBox("w", "No Image Selected", "Please select an image first")
             return
-        if not self._prepare_cytoplasm_source_channel(focused):
-            return
-        if self._run_selected_cytoplasm_segmentation():
-            return
-        try:
-            _ = focused.segment
-        except Exception as error:
-            logger.exception("Cytoplasm segmentation failed for sample %s", focused.sample_id)
+        if not self._get_selected_frames_for_segmentation():
             self.gui.popBox(
-                "e", "Cytoplasm Segmentation Error", describe_failed_frames("Cytoplasm segmentation", [f"{focused.sample_id}: {error}"])
+                "i", "No Frames Marked",
+                "Mark frames first with \"Select Cytoplasm Frames\": turn it on, then Shift+Click the thumbnails.\n\n"
+                "To redo one channel or one frame, use Image Preprocessing > Apply & Resegment.",
             )
             return
-        self.gui.getStove().cook(focused)
+        if not self._prepare_cytoplasm_source_channel(focused):
+            return
+        self._run_selected_cytoplasm_segmentation()
 
     def _run_selected_cytoplasm_segmentation(self):
         """Run cytoplasm segmentation for the frames chosen in selection mode."""
