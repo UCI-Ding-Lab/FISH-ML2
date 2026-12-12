@@ -3,7 +3,7 @@ import numpy as np
 import logging
 import time
 from ..gui.canvas.segment import segment
-from ..utils.image_preprocessing import compute_contrast
+from ..utils.image_preprocessing import DEFAULT_SETTINGS, PreprocessingSettings, compute_contrast
 
 logger = logging.getLogger('fishcore')
 
@@ -36,7 +36,15 @@ def _mask_stack_to_segments(mask_stack: np.ndarray, gui) -> list[segment]:
     return seg_objs
 
 
+def _cellprob_threshold(gui, channel: str) -> float:
+    """The cell probability chosen for this channel in the Image Preprocessing window (the default when the GUI has none)."""
+    getter = getattr(gui, "getPreprocessingSettings", None)
+    settings = getter(channel) if callable(getter) else None
+    return settings.cellprob if isinstance(settings, PreprocessingSettings) else DEFAULT_SETTINGS.cellprob
+
+
 def _select_best_cyto2(main_channel: str, cyto_channels: dict) -> np.ndarray:
+    """The helper (third Cellpose input): the highest-contrast other channel, already preprocessed. None if there is none."""
     candidates = [(k, v) for k, v in cyto_channels.items() if k != main_channel and v is not None]
     if not candidates:
         return None
@@ -111,13 +119,13 @@ def run_cytoplasm_segmentation(
     if cyto1 is None:
         logger.warning(f"Segmentation aborted: missing selected channel {selected_channel}")
         return results
-    cyto2 = _select_best_cyto2(selected_channel, cyto_channels)
+    cyto2 = _select_best_cyto2(selected_channel, cyto_channels) 
     if cyto2 is None:
-        cyto2 = np.zeros_like(cyto1)
+        cyto2 = np.zeros_like(cyto1)  # only one cytoplasm channel: blank third input
 
     img = _prepare_segmentation_input(nucleus_img, cyto1, cyto2)
     try:
-        mask_output = cytoplasm_backend.predict_cytoplasm(img)
+        mask_output = cytoplasm_backend.predict_cytoplasm(img, cellprob_threshold=_cellprob_threshold(gui, selected_channel))
         results[selected_channel] = _segment_mask_array(mask_output, gui)
     except Exception:
         # Re-raise so the caller can report this frame instead of silently storing 0 masks

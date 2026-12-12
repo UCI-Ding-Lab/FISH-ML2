@@ -27,6 +27,7 @@ class CellposeBackend:
         nucleus_img = np.stack([nucleus_img, nucleus_img, nucleus_img], axis=-1).astype(np.float32, copy=False)
         return self._core.predict(nucleus_img)
 
-    def predict_cytoplasm(self, model_input):
-        """Segment cytoplasm using the current Cellpose-SAM path."""
-        return self._core.predict(model_input)
+    def predict_cytoplasm(self, model_input, cellprob_threshold: float = 0.0):
+        """Segment cytoplasm using the current Cellpose-SAM path.
+        cellprob_threshold: lower keeps pixels Cellpose is less sure about (bigger masks)."""
+        return self._core.predict(model_input, cellprob_threshold=cellprob_threshold)

@@ -39,7 +39,7 @@ class GdinoSamBackend:
         predictor = self._core.sam_nucleus_predictor
         return predictor.AppIntPREDICTwrapper(nucleus_img, bbox_list)
 
-    def predict_cytoplasm(self, model_input):
+    def predict_cytoplasm(self, model_input, cellprob_threshold: float = 0.0):
         """Legacy gdino and SAM backend does not support current cytoplasm segmentation flow."""
         raise NotImplementedError(
             "GroundingDINO + SAM prototype currently supports nucleus segmentation only."
